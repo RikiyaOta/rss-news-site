@@ -97,24 +97,25 @@
 
 本システムを GitHub Actions および Cloudflare 上にデプロイするための事前準備手順です。
 
-### 1. Cloudflare R2 で tfstate 用バケットを作成（手動）
+### 1. tfstate 用バケットと鍵（platform が管理）
 
-Terraform の状態ファイル（`terraform.tfstate`）を管理するため、Cloudflare ダッシュボード上で以下のバケットを手動で作成してください。
+GitHub リポジトリの設定、tfstate 用バケット `rss-news-site-tfstate`、CI で使う鍵は、[platform](https://github.com/RikiyaOta/platform) リポジトリが Terraform で管理しています。
 
-- **バケット名:** `rss-news-site-tfstate`
-- **リージョン:** Automatic (または APAC)
+### 2. 鍵（Environment `production`）
 
-### 2. GitHub Secrets の設定
+鍵はすべて platform が Environment `production`（main のワークフローだけが使える）に書き込みます。**このリポジトリでは手で登録しません。**
 
-本リポジトリの **Settings > Secrets and variables > Actions** に、以下のシークレットを登録してください。
+| 種類 | 名前 | 中身 | 使うワークフロー |
+|---|---|---|---|
+| Secret | `TFSTATE_R2_ACCESS_KEY_ID` / `TFSTATE_R2_SECRET_ACCESS_KEY` | `rss-news-site-tfstate` だけを読み書きできる R2 キー | `deploy.yml`（Terraform） |
+| Secret | `TERRAFORM_CLOUDFLARE_API_TOKEN` | D1 Write | `deploy.yml`（Terraform） |
+| Secret | `DEPLOY_CLOUDFLARE_API_TOKEN` | Workers Scripts Write、D1 Write、`rikiyaota.kyoto` の DNS Write・Workers Routes Write | `deploy.yml`（D1 マイグレーション、`wrangler deploy`） |
+| Secret | `PIPELINE_CLOUDFLARE_API_TOKEN` | D1 Write | `fetch-and-score-pipeline.yml`、`rescore-articles.yml` |
+| Variable | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID | どれでも |
 
-| シークレット名 | 説明 | 必須 |
-|---|---|:---:|
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID（Terraform / Workers / D1 用） | 必須 |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare D1 & Workers の編集権限を持つ API トークン | 必須 |
-| `CLOUDFLARE_D1_DATABASE_ID` | Cloudflare D1 データベース ID（記事収集パイプライン同期用） | 必須 |
-| `R2_ACCESS_KEY_ID` | Terraform tfstate 管理用 R2 の S3 互換 Access Key ID | 必須 |
-| `R2_SECRET_ACCESS_KEY` | Terraform tfstate 管理用 R2 の S3 互換 Secret Access Key | 必須 |
+- Secret の名前は platform の決まり（`<用途>_<サービス>_<種類>`）。ワークフローで、ツールが読む環境変数（`CLOUDFLARE_API_TOKEN`、`AWS_ACCESS_KEY_ID` など）に読み替える
+- 外部の依存が動く定期実行のジョブには、D1 の読み書きだけができる `PIPELINE_CLOUDFLARE_API_TOKEN` だけを渡す
+- D1 のデータベース ID は秘密ではないので、ワークフローに直接書いている（`wrangler.jsonc` と同じ値）
 
 ### 3. 初回デプロイとデータ生成
 

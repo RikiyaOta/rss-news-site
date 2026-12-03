@@ -29,6 +29,9 @@ on:
 jobs:
   rescore:
     runs-on: ubuntu-latest
+    # 鍵は Environment production（main のワークフローだけが使える。platform が書き込む）。
+    # 外部の依存（npm）が動くジョブなので、D1 の読み書きだけができる PIPELINE_CLOUDFLARE_API_TOKEN だけを渡す
+    environment: production
     # 全件のベクトル再生成を伴うため、通常のパイプラインより長めに取る。
     # ハングを静かに引きずらないよう上限は必ず設ける。
     timeout-minutes: 120
@@ -71,7 +74,8 @@ jobs:
 
       - name: 既存記事の再スコアリング
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PIPELINE_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          # D1 のデータベース ID は秘密ではない（wrangler.jsonc にも書いてある）
+          CLOUDFLARE_D1_DATABASE_ID: 6dd20c3e-f4ea-4ac9-a391-6da5e05ddef5
         run: pnpm rescore ${{ steps.options.outputs.args }}
