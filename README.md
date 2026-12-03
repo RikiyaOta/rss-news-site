@@ -107,8 +107,8 @@ GitHub リポジトリの設定、tfstate 用バケット `rss-news-site-tfstate
 
 | 種類 | 名前 | 中身 | 使うワークフロー |
 |---|---|---|---|
-| Secret | `TFSTATE_R2_ACCESS_KEY_ID` / `TFSTATE_R2_SECRET_ACCESS_KEY` | `rss-news-site-tfstate` だけを読み書きできる R2 キー | `deploy.yml`（Terraform） |
-| Secret | `TERRAFORM_CLOUDFLARE_API_TOKEN` | D1 Write | `deploy.yml`（Terraform） |
+| Secret | `TFSTATE_R2_ACCESS_KEY_ID` / `TFSTATE_R2_SECRET_ACCESS_KEY` | `rss-news-site-tfstate` だけを読み書きできる R2 キー | `terraform-plan.yml`、`terraform-apply.yml` |
+| Secret | `TERRAFORM_CLOUDFLARE_API_TOKEN` | D1 Write | `terraform-plan.yml`、`terraform-apply.yml` |
 | Secret | `DEPLOY_CLOUDFLARE_API_TOKEN` | Workers Scripts Write、D1 Write、`rikiyaota.kyoto` の DNS Write・Workers Routes Write | `deploy.yml`（D1 マイグレーション、`wrangler deploy`） |
 | Secret | `PIPELINE_CLOUDFLARE_API_TOKEN` | D1 Write | `fetch-and-score-pipeline.yml`、`rescore-articles.yml` |
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID | どれでも |
@@ -120,7 +120,8 @@ GitHub リポジトリの設定、tfstate 用バケット `rss-news-site-tfstate
 ### 3. 初回デプロイとデータ生成
 
 1. **インフラ & フロントエンドのデプロイ:**
-   - コードを `main` ブランチに push すると、`.github/workflows/deploy.yml` が自動起動し、Terraform の適用（D1 データベース作成）と Cloudflare Workers (Static Assets) へのデプロイが完了します。
+   - `terraform/` を変える PR では、オーナーが PR に `/plan` とコメントすると `terraform-plan.yml` が plan を実行し、結果を PR にコメントします。main にマージすると `terraform-apply.yml` が apply します（D1 データベースの作成など）。
+   - コードを `main` ブランチに push すると、`.github/workflows/deploy.yml` が自動起動し、D1 のマイグレーションと Cloudflare Workers (Static Assets) へのデプロイが完了します。
 2. **初回の記事収集パイプライン実行:**
    - GitHub の **Actions** タブから `Fetch & Score Articles Pipeline` ワークフローを選択し、**Run workflow**（手動実行）をクリックして初回データを収集し、D1 データベースに同期します。
 
