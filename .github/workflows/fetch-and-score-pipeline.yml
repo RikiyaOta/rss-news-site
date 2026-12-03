@@ -8,6 +8,9 @@ on:
 jobs:
   pipeline:
     runs-on: ubuntu-latest
+    # 鍵は Environment production（main のワークフローだけが使える。platform が書き込む）。
+    # 外部の依存（npm）が動くジョブなので、D1 の読み書きだけができる PIPELINE_CLOUDFLARE_API_TOKEN だけを渡す
+    environment: production
     # 既定の 6 時間だと、ハングしても静かに Actions の実行時間を食い潰す。
     # 全件を再スコアリングするフォールバック経路でも収まる範囲に絞り、
     # 異常は赤く失敗させて気づけるようにする。
@@ -35,9 +38,10 @@ jobs:
 
       - name: パイプライン実行 (RSS収集・スコアリング・ベクトル化・D1同期)
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PIPELINE_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          # D1 のデータベース ID は秘密ではない（wrangler.jsonc にも書いてある）
+          CLOUDFLARE_D1_DATABASE_ID: 6dd20c3e-f4ea-4ac9-a391-6da5e05ddef5
         # pnpm 12 で組み込みコマンド `pnpm pipeline` が追加され、同名のスクリプトより
         # 優先されるようになった (ERR_PNPM_NO_PIPELINES で失敗する)。
         # `run` を明示して package.json のスクリプトを確実に呼ぶ。
