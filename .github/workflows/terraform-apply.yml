@@ -1,0 +1,54 @@
+# main への push で、Terraform（terraform/。D1 データベース）を terraform apply する。platform リポジトリの apply.yml と同じ仕組み。
+# 変更は PR で `/plan`（terraform-plan.yml）してからマージする。鍵は Environment production（main だけ。platform が書き込む）。
+name: terraform-apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - terraform/**
+      - mise.toml
+      - mise.lock
+  workflow_dispatch:
+
+permissions: {}
+
+# apply は同時に1つだけ動かし、途中で止めない
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          # キャッシュは使わない（PR のコードが動くジョブと apply でキャッシュを共有しないため）
+          cache: false
+          install_args: terraform
+
+      - name: terraform init
+        env:
+          TF_IN_AUTOMATION: '1'
+          AWS_ACCESS_KEY_ID: ${{ secrets.TFSTATE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TFSTATE_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: terraform -chdir=terraform init -input=false -no-color
+
+      - name: terraform apply
+        env:
+          TF_IN_AUTOMATION: '1'
+          AWS_ACCESS_KEY_ID: ${{ secrets.TFSTATE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TFSTATE_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TF_VAR_cloudflare_api_token: ${{ secrets.TERRAFORM_CLOUDFLARE_API_TOKEN }}
+        run: terraform -chdir=terraform apply -auto-approve -input=false -no-color
