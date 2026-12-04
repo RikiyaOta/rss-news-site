@@ -42,12 +42,12 @@
       "automerge": false
     },
     {
-      "description": "GitHub Actions は自動マージしない。SHA 固定は pinact:check が検証するが、キャッシュや artifact の挙動変化のようにテストが落ちない形の劣化は CI では捕まえられない。",
+      "description": "GitHub Actions は自動マージしない。コミットの固定は actions.lock が担い、uses: とロックファイルの食い違いは CI の actions-lock ジョブが検出するが、キャッシュや artifact の挙動変化のようにテストが落ちない形の劣化は CI では捕まえられない。",
       "matchManagers": ["github-actions"],
       "automerge": false
     },
     {
-      "description": "mise の管理ツール (node / pnpm / terraform / tflint / pinact) は自動マージしない。Renovate の mise マネージャは mise.toml を更新したあと mise lock を実行して mise.lock を追随させようとするが、これは実行環境の制約 (allowedUnsafeExecutions への mise の登録、または mise 側の safe mode 対応) に依存する。追随しなかった場合 mise.toml と mise.lock が食い違った PR になるため、実際の挙動を観測できるまでは手動で確認する。",
+      "description": "mise の管理ツール (node / pnpm / terraform / tflint) は自動マージしない。Renovate の mise マネージャは mise.toml を更新したあと mise lock を実行して mise.lock を追随させようとするが、これは実行環境の制約 (allowedUnsafeExecutions への mise の登録、または mise 側の safe mode 対応) に依存する。追随しなかった場合 mise.toml と mise.lock が食い違った PR になるため、実際の挙動を観測できるまでは手動で確認する。",
       "matchManagers": ["mise"],
       "automerge": false
     }

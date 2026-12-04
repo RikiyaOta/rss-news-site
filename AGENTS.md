@@ -10,7 +10,7 @@
   * パッケージのインストール、ビルド、テスト、スクリプト実行には **必ず `pnpm` のみを使用** してください。
   * **`npm`、`npx`、`yarn`、`bun` 等のコマンドは絶対に使用禁止** です（例: `npm test` ではなく `pnpm test`、`npx vitest` ではなく `pnpm vitest`）。
 * **バージョンマネージャー (`mise`):**
-  * グローバルツール（Node.js, pnpm, Terraform, tflint, pinact）は `mise.toml` で管理されており、`mise.lock` でハッシュ固定されています。バージョンは `mise.toml` を正とし、ここには書きません。
+  * グローバルツール（Node.js, pnpm, Terraform, tflint）は `mise.toml` で管理されており、`mise.lock` でハッシュ固定されています。バージョンは `mise.toml` を正とし、ここには書きません。
 * **サプライチェーンセキュリティ:**
   * `pnpm-workspace.yaml` に `minimumReleaseAge: 10080`（7日間）が設定されています。最新リリースから7日未満のパッケージはインストールできません。
 
@@ -31,7 +31,7 @@ Renovate は `renovate.json` の `"enabled": false` で **停止しています*
 ### 2.1 テストの対象
 
 * テストは **プロダクトの振る舞い** のみを対象とします。
-* `package.json` / `mise.toml` / `*.tf` / `.github/workflows/*.yml` など、**リポジトリの設定ファイルの内容を文字列マッチで検証するテストを書いてはいけません。** 設定の妥当性は、そのツールを実際に実行する CI ステップ（`terraform validate` / `pinact:check` / `pnpm build` / `wrangler dev`）で担保します。
+* `package.json` / `mise.toml` / `*.tf` / `.github/workflows/*.yml` など、**リポジトリの設定ファイルの内容を文字列マッチで検証するテストを書いてはいけません。** 設定の妥当性は、そのツールを実際に実行する CI ステップ（`terraform validate` / `gh actions-lock --verify` / `pnpm build` / `wrangler dev`）で担保します。
 * `src` から参照されていないコード（死んだ export）にテストを書かないでください。見つけた場合はテストではなくコードごと削除します。
 
 ### 2.2 レイヤーとモック境界
@@ -95,7 +95,7 @@ pnpm test:integration  # L3(Model): 実モデル (約1.1GB のダウンロード
 pnpm test:e2e          # L4: wrangler dev + ローカル D1 + 本番ビルド
 pnpm test:e2e:smoke    # L4 のうち @smoke タグのみ (手元での素早い確認用。CI は常に全シナリオ)
 pnpm typecheck         # tsc --noEmit
-pnpm check             # 型・リント・整形・Terraform・pinact・L1〜L3
+pnpm check             # 型・リント・整形・Terraform・L1〜L3
 ```
 
 ## 3. コマンド実行 & サンドボックス規約
@@ -133,4 +133,5 @@ pnpm check             # 型・リント・整形・Terraform・pinact・L1〜L3
 5. **Terraform & Wrangler 責務分離方針 (Cloudflare Best Practice):**
    * **Terraform の責務:** 永続インフラ・長寿命リソースである Cloudflare D1 データベース（`rss-news-db`）の作成とライフサイクル管理に専念（tfstate は R2 バケット `rss-news-site-tfstate` で管理）。
    * **Wrangler の責務 (`wrangler.jsonc`):** アプリケーションコード（Hono）、React SPA 静的アセット、D1 / Workers AI バインディング、カスタムドメインのルーティングを一元管理。Worker 本体を Terraform 側に重複定義しない。
-   * すべてのサードパーティ GitHub Action は `pinact` を使用してコミットハッシュ（SHA-1）で固定してください。
+   * GitHub Action は `uses:` にタグで書き、コミットは `.github/workflows/actions.lock` で固定します（[workflow lockfiles](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)）。ロックファイルがあると、Actions は記録したコミットだけを動かします。
+   * `uses:` を足したり変えたりしたら `gh actions-lock` でロックファイルを作り直してください（手で編集しない）。拡張は `gh extension install github/gh-actions-lock --pin v0.5.1` で入れます。CI の `actions-lock` ジョブが食い違いを検出します。

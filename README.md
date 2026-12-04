@@ -130,7 +130,7 @@ GitHub リポジトリの設定、tfstate 用バケット `rss-news-site-tfstate
 ## 💻 ローカル開発環境
 
 ### 必須ツール
-- `mise`（Node.js, pnpm, Terraform, pinact などのバージョン管理）
+- `mise`（Node.js, pnpm, Terraform などのバージョン管理）
 
 ### セットアップコマンド
 
