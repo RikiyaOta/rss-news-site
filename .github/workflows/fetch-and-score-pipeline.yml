@@ -46,3 +46,19 @@ jobs:
         # 優先されるようになった (ERR_PNPM_NO_PIPELINES で失敗する)。
         # `run` を明示して package.json のスクリプトを確実に呼ぶ。
         run: pnpm run pipeline
+
+  # 公開リポジトリでは、60 日間アクティビティが無いと GitHub が schedule を自動で無効にする。
+  # 自分自身を有効化する API を実行のたびに呼び、無活動の期間を数え直させる（ダミーコミットは積まない）。
+  # 「有効化で数え直される」ことは広く使われている挙動だが、GitHub の公式ドキュメントには明記されていない。
+  # actions: write を外部の依存（npm）が動く pipeline ジョブに渡さないよう、ジョブを分ける。
+  # needs を付けないのは、収集が失敗し続けている間も延命を止めないため。
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 定期実行の自動停止を防ぐ
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/fetch-and-score-pipeline.yml/enable"
