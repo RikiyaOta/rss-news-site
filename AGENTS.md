@@ -132,6 +132,7 @@ pnpm check             # 型・リント・整形・Terraform・L1〜L3
      * Cloudflare Vectorize への移行も検討しましたが、無料枠に保存できるのは 500 万次元（1024 次元で約 4,880 件）までで、全記事は収まらないため見送りました。
 5. **Terraform & Wrangler 責務分離方針 (Cloudflare Best Practice):**
    * **Terraform の責務:** 永続インフラ・長寿命リソースである Cloudflare D1 データベース（`rss-news-db`）の作成とライフサイクル管理に専念（tfstate は R2 バケット `rss-news-site-tfstate` で管理）。
+   * **`terraform apply` は、削除か作り直しがあると何も変えずに止まる。** 意図どおりなら、オーナーが `terraform-apply.yml` を手動で実行し、`allow_destroy` にチェックを付ける。AI は `allow_destroy` を使わず、止まった理由と対象のリソースを本人に伝える。
    * **Wrangler の責務 (`wrangler.jsonc`):** アプリケーションコード（Hono）、React SPA 静的アセット、D1 / Workers AI バインディング、カスタムドメインのルーティングを一元管理。Worker 本体を Terraform 側に重複定義しない。
    * GitHub Action は `uses:` にタグで書き、コミットは `.github/workflows/actions.lock` で固定します（[workflow lockfiles](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)）。ロックファイルがあると、Actions は記録したコミットだけを動かします。
    * `uses:` を足したり変えたりしたら `gh actions-lock` でロックファイルを作り直してください（手で編集しない）。拡張は `gh extension install github/gh-actions-lock --pin v0.5.1` で入れます。CI の `actions-lock` ジョブが食い違いを検出します。
