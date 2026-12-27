@@ -129,6 +129,7 @@ pnpm check             # 型・リント・整形・Terraform・L1〜L3
    * `/api/articles?date=YYYY-MM-DD`: `published_date_jst` 基準の日別記事一覧（スコア降順）。
    * `/api/search?q=...`: Workers AI (`@cf/baai/bge-m3`) によるクエリベクトル化と D1 記事ベクトルとの類似度検索。
      * **検索対象は直近 30 日（`SEARCH_WINDOW_DAYS`）かつ最大 4,000 件（`SEARCH_MAX_SCAN`）に限定しています。** 類似度は Worker 内で総当たり計算するため、読み込む記事数に比例して CPU とメモリを使います。全期間を対象にしていたときは、約 7,400 件で Workers 無料プランの上限を超え、検索が 503（Error 1102）になりました。どちらかの上限を引き上げるときは、本番で検索が通ることを確認してください。
+     * **ベクトルは 1,000 件（`SEARCH_BATCH_SIZE`）ずつ分けて読みます。** D1 は 1 クエリの応答が 50 MB を超えるとエラーを返し、4,000 件を一度に読んでいたときは検索が 500 になりました。ローカルの D1 では再現を確認していないため、読み方を変えたら本番で確認してください。
      * Cloudflare Vectorize への移行も検討しましたが、無料枠に保存できるのは 500 万次元（1024 次元で約 4,880 件）までで、全記事は収まらないため見送りました。
 5. **Terraform & Wrangler 責務分離方針 (Cloudflare Best Practice):**
    * **Terraform の責務:** 永続インフラ・長寿命リソースである Cloudflare D1 データベース（`rss-news-db`）の作成とライフサイクル管理に専念（tfstate は R2 バケット `rss-news-site-tfstate` で管理）。

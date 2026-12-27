@@ -256,6 +256,23 @@ function isBetterCandidate(
 export const SEARCH_MAX_SCAN = 4000;
 
 /**
+ * 1 回のクエリで読み込むベクトルの件数。
+ *
+ * D1 は 1 クエリの応答が 50 MB を超えるとエラーを返す。BLOB はバイト値の配列として
+ * 返るため、4096 バイトのベクトルでも応答上は 1 件あたり 15 KB 前後に膨らみ、
+ * SEARCH_MAX_SCAN 件を一度に読むと上限を超える。1,000 件なら 15 MB 前後に収まる。
+ */
+const SEARCH_BATCH_SIZE = 1000;
+
+type ArticleRow = Omit<ArticleRecord, "embedding"> & { embedding: Uint8Array | ArrayBuffer | null };
+
+/** 文を実行し、結果の行だけを取り出す */
+async function fetchRows<T>(stmt: D1PreparedStatementLike): Promise<T[]> {
+  const res = await stmt.all<T>();
+  return res.results ?? [];
+}
+
+/**
  * クエリベクトルとのコサイン類似度が高い上位記事を検索・ソートして取得する。
  *
  * 対象記事のベクトルを走査する必要がある一方で、返すのは上位 limit 件だけなので、
@@ -263,70 +280,95 @@ export const SEARCH_MAX_SCAN = 4000;
  * 最終的に返す分だけに絞っている（全件を配列に積んでから sort しない）。
  *
  * 走査対象は sinceDate (JST) 以降に公開された記事のうち、新しい順に maxScan 件まで。
+ * 先に対象の id だけを確定させ、ベクトルは batchSize 件ずつ読む。OFFSET で分割しないのは、
+ * 読み飛ばす行も課金対象の rows read に数えられ、途中で記事が増えると範囲がずれるため。
  */
 export async function searchArticlesByVector(
   db: D1DatabaseLike | any,
   queryVector: Float32Array,
-  options?: { limit?: number; minSimilarity?: number; sinceDate?: string; maxScan?: number },
+  options?: {
+    limit?: number;
+    minSimilarity?: number;
+    sinceDate?: string;
+    maxScan?: number;
+    batchSize?: number;
+  },
 ): Promise<(ArticleRecord & { similarity: number })[]> {
   const limit = options?.limit ?? 30;
   const minSimilarity = options?.minSimilarity ?? 0;
   // 未指定なら期間では絞らない (どの YYYY-MM-DD よりも前の日付)
   const sinceDate = options?.sinceDate ?? "0000-01-01";
   const maxScan = options?.maxScan ?? SEARCH_MAX_SCAN;
+  const batchSize = options?.batchSize ?? SEARCH_BATCH_SIZE;
 
   if (limit <= 0) return [];
 
-  // created_at は API レスポンスでも画面でも使わないため取得しない
-  const query = `
-    SELECT id, title, url, source_name, summary, score, published_at, published_date_jst, embedding
+  const targets = await fetchRows<{ id: string }>(
+    db
+      .prepare(
+        `
+    SELECT id
     FROM articles
     WHERE embedding IS NOT NULL AND published_date_jst >= ?
     ORDER BY published_date_jst DESC
     LIMIT ?
-  `.trim();
+  `.trim(),
+      )
+      .bind(sinceDate, maxScan),
+  );
 
-  const stmt = db.prepare(query).bind(sinceDate, maxScan);
-  const res = await stmt.all();
-  const rows = (Array.isArray(res) ? res : (res.results ?? [])) as Array<
-    ArticleRecord & { embedding: Uint8Array | ArrayBuffer }
-  >;
+  // バインド変数の個数には上限があるため、id の一覧は JSON 1 つにまとめて渡す。
+  // created_at は API レスポンスでも画面でも使わないため取得しない
+  const batchStmt = db.prepare(
+    `
+    SELECT id, title, url, source_name, summary, score, published_at, published_date_jst, embedding
+    FROM articles
+    WHERE id IN (SELECT value FROM json_each(?))
+  `.trim(),
+  );
 
   const queryNorm = l2Norm(queryVector);
 
   // 上位 limit 件だけを類似度降順で保持する（要素数は limit を超えない）
-  const top: Array<{ row: (typeof rows)[number]; similarity: number }> = [];
+  const top: Array<{ row: ArticleRecord; similarity: number }> = [];
 
-  for (const row of rows) {
-    if (!row.embedding) continue;
+  for (let start = 0; start < targets.length; start += batchSize) {
+    const ids = targets.slice(start, start + batchSize).map((target) => target.id);
+    // 全バッチ分のベクトルを同時にメモリへ載せないよう、並列にせず順に読む
+    const rows = await fetchRows<ArticleRow>(batchStmt.bind(JSON.stringify(ids)));
 
-    const similarity = cosineSimilarityWithQueryNorm(
-      queryVector,
-      deserializeVector(row.embedding),
-      queryNorm,
-    );
-    if (similarity < minSimilarity) continue;
+    for (const row of rows) {
+      if (!row.embedding) continue;
 
-    // 既に limit 件あり、最下位にも及ばないなら捨てる
-    const worst = top.length === limit ? top[top.length - 1] : undefined;
-    if (worst && !isBetterCandidate(similarity, row.score, worst.similarity, worst.row.score)) {
-      continue;
+      const similarity = cosineSimilarityWithQueryNorm(
+        queryVector,
+        deserializeVector(row.embedding),
+        queryNorm,
+      );
+      if (similarity < minSimilarity) continue;
+
+      // 既に limit 件あり、最下位にも及ばないなら捨てる
+      const worst = top.length === limit ? top[top.length - 1] : undefined;
+      if (worst && !isBetterCandidate(similarity, row.score, worst.similarity, worst.row.score)) {
+        continue;
+      }
+
+      let insertAt = top.length;
+      while (
+        insertAt > 0 &&
+        isBetterCandidate(
+          similarity,
+          row.score,
+          top[insertAt - 1].similarity,
+          top[insertAt - 1].row.score,
+        )
+      ) {
+        insertAt--;
+      }
+      // ベクトルは順位が決まれば不要。保持するとバッチをまたいでメモリに残る
+      top.splice(insertAt, 0, { row: { ...row, embedding: undefined }, similarity });
+      if (top.length > limit) top.pop();
     }
-
-    let insertAt = top.length;
-    while (
-      insertAt > 0 &&
-      isBetterCandidate(
-        similarity,
-        row.score,
-        top[insertAt - 1].similarity,
-        top[insertAt - 1].row.score,
-      )
-    ) {
-      insertAt--;
-    }
-    top.splice(insertAt, 0, { row, similarity });
-    if (top.length > limit) top.pop();
   }
 
   return top.map(({ row, similarity }) => ({
