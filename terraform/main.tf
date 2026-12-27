@@ -36,4 +36,9 @@ resource "cloudflare_d1_database" "news_db" {
   read_replication = {
     mode = "disabled"
   }
+
+  # 作り直すと記事のデータがすべて消えるので、削除を含む plan を失敗させる
+  lifecycle {
+    prevent_destroy = true
+  }
 }
