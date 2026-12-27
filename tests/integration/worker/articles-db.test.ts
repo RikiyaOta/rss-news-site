@@ -7,6 +7,8 @@ import {
   searchArticlesByVector,
   deserializeVector,
   ArticleInput,
+  D1DatabaseLike,
+  D1PreparedStatementLike,
 } from "../../../src/server/db/articles";
 
 /**
@@ -329,6 +331,64 @@ describe("D1 クエリレイヤー (src/server/db/articles) の結合テスト",
         async (maxScan, expected) => {
           const results = await searchArticlesByVector(env.DB, queryVec, { maxScan, limit: 10 });
           expect(results.map((r) => r.id).sort()).toEqual(expected);
+        },
+      );
+    });
+
+    describe("ベクトルの分割読み込み", () => {
+      /** 実 D1 にそのまま処理させつつ、ベクトルを返したクエリごとの行数を記録する */
+      function recordEmbeddingRows(db: D1DatabaseLike) {
+        const rowCounts: number[] = [];
+        const wrap = (stmt: D1PreparedStatementLike): any => ({
+          bind: (...values: unknown[]) => wrap(stmt.bind(...values)),
+          all: async () => {
+            const res = await stmt.all<Record<string, unknown>>();
+            const count = (res.results ?? []).filter((row) => row.embedding != null).length;
+            if (count > 0) rowCounts.push(count);
+            return res;
+          },
+        });
+        return { db: { prepare: (sql: string) => wrap(db.prepare(sql)) }, rowCounts };
+      }
+
+      beforeEach(async () => {
+        await env.DB.prepare("DELETE FROM articles").run();
+        // 古い記事ほど類似度が高い。最後のバッチまで読まないと正しい順位にならない
+        await upsertArticles(
+          env.DB,
+          Array.from({ length: 5 }, (_, i) => {
+            const vec = new Float32Array(1024);
+            vec[0] = 1;
+            vec[1] = i;
+            return article({
+              id: `b${i}`,
+              url: `https://example.com/b/${i}`,
+              published_at: `2026-08-2${i}T03:00:00.000Z`,
+              embedding: vec,
+            });
+          }),
+        );
+      });
+
+      it.each([
+        { batchSize: 1, maxScan: 5, rows: [1, 1, 1, 1, 1], expected: ["b0", "b1", "b2"] },
+        { batchSize: 2, maxScan: 5, rows: [2, 2, 1], expected: ["b0", "b1", "b2"] },
+        { batchSize: 2, maxScan: 4, rows: [2, 2], expected: ["b1", "b2", "b3"] },
+        { batchSize: 2, maxScan: 3, rows: [2, 1], expected: ["b2", "b3", "b4"] },
+        { batchSize: 4, maxScan: 5, rows: [4, 1], expected: ["b0", "b1", "b2"] },
+        { batchSize: 5, maxScan: 5, rows: [5], expected: ["b0", "b1", "b2"] },
+        { batchSize: 6, maxScan: 5, rows: [5], expected: ["b0", "b1", "b2"] },
+      ])(
+        "5 件を $batchSize 件ずつ・上限 $maxScan 件で読むと $rows 件に分かれ、上位が $expected になること",
+        async ({ batchSize, maxScan, rows, expected }) => {
+          const { db, rowCounts } = recordEmbeddingRows(env.DB);
+          const results = await searchArticlesByVector(db, queryVec, {
+            batchSize,
+            maxScan,
+            limit: 3,
+          });
+          expect(rowCounts).toEqual(rows);
+          expect(results.map((r) => r.id)).toEqual(expected);
         },
       );
     });
